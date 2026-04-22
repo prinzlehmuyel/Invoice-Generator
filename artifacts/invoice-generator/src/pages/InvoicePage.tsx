@@ -25,7 +25,12 @@ const PRODUCTS = [
 
 interface OrderItem {
   productIdx: number;
-  qty: number;
+  qtyStr: string; // raw input string so user can clear and retype freely
+}
+
+function getQty(item: OrderItem): number {
+  const n = parseInt(item.qtyStr, 10);
+  return isNaN(n) || n < 1 ? 0 : n;
 }
 
 function fmt(n: number) {
@@ -56,286 +61,306 @@ export default function InvoicePage() {
   const [custName, setCustName] = useState("");
   const [custPhone, setCustPhone] = useState("");
   const [custLocation, setCustLocation] = useState("");
-  const [discount, setDiscount] = useState(0);
-  const [deposit, setDeposit] = useState(0);
+  const [discount, setDiscount] = useState("");
+  const [deposit, setDeposit] = useState("");
   const [notes, setNotes] = useState("");
-  const [items, setItems] = useState<OrderItem[]>([{ productIdx: 0, qty: 1 }]);
+  const [items, setItems] = useState<OrderItem[]>([{ productIdx: 0, qtyStr: "1" }]);
 
   const addItem = useCallback(() => {
-    setItems((prev) => [...prev, { productIdx: 0, qty: 1 }]);
+    setItems((prev) => [...prev, { productIdx: 0, qtyStr: "1" }]);
   }, []);
 
   const removeItem = useCallback((idx: number) => {
     setItems((prev) => prev.length === 1 ? prev : prev.filter((_, i) => i !== idx));
   }, []);
 
-  const updateItem = useCallback((idx: number, field: keyof OrderItem, value: number) => {
-    setItems((prev) => prev.map((item, i) => i === idx ? { ...item, [field]: value } : item));
+  const updateProduct = useCallback((idx: number, val: number) => {
+    setItems((prev) => prev.map((item, i) => i === idx ? { ...item, productIdx: val } : item));
   }, []);
 
+  const updateQtyStr = useCallback((idx: number, val: string) => {
+    // Only allow digits (no minus, no decimal)
+    const sanitized = val.replace(/[^0-9]/g, "");
+    setItems((prev) => prev.map((item, i) => i === idx ? { ...item, qtyStr: sanitized } : item));
+  }, []);
+
+  const handleQtyBlur = useCallback((idx: number) => {
+    // On blur, if empty or 0, reset to "1"
+    setItems((prev) => prev.map((item, i) => {
+      if (i !== idx) return item;
+      const n = parseInt(item.qtyStr, 10);
+      return { ...item, qtyStr: (!n || n < 1) ? "1" : String(n) };
+    }));
+  }, []);
+
+  const discountNum = parseFloat(discount) || 0;
+  const depositNum = parseFloat(deposit) || 0;
+
   const subtotal = items.reduce((s, item) => {
-    return s + PRODUCTS[item.productIdx].price * item.qty;
+    return s + PRODUCTS[item.productIdx].price * getQty(item);
   }, 0);
-  const total = subtotal - discount;
-  const balance = total - deposit;
+  const total = subtotal - discountNum;
+  const balance = total - depositNum;
 
   const handlePrint = () => window.print();
 
   return (
-    <div className="flex min-h-screen" style={{ fontFamily: "'Jost', sans-serif", background: "#111" }}>
-      {/* FORM PANEL */}
+    <div style={{ fontFamily: "'Jost', sans-serif", background: "#111", minHeight: "100vh" }}>
+
+      {/* ===== FORM PANEL ===== */}
       <div
-        className="no-print flex-shrink-0 overflow-y-auto"
+        className="no-print"
         style={{
-          width: "380px",
           background: "#1A1A1A",
-          borderRight: "1px solid rgba(201,168,76,0.2)",
-          padding: "32px 28px",
-          maxHeight: "100vh",
-          position: "sticky",
-          top: 0,
+          borderBottom: "1px solid rgba(201,168,76,0.2)",
+          padding: "28px 24px",
         }}
       >
-        {/* Brand */}
-        <div style={{ marginBottom: "8px" }}>
-          <h1
-            style={{
-              fontFamily: "'Cormorant Garamond', serif",
-              fontSize: "1.4rem",
-              fontWeight: 700,
-              color: "#C9A84C",
-              letterSpacing: "2px",
-            }}
-          >
+        {/* Brand header */}
+        <div style={{ marginBottom: "4px" }}>
+          <h1 style={{ fontFamily: "'Cormorant Garamond', serif", fontSize: "1.4rem", fontWeight: 700, color: "#C9A84C", letterSpacing: "2px", margin: 0 }}>
             Emerson Global
           </h1>
-          <p style={{ fontSize: "0.65rem", color: "#888", letterSpacing: "2px", textTransform: "uppercase", marginTop: "3px" }}>
+          <p style={{ fontSize: "0.63rem", color: "#888", letterSpacing: "2px", textTransform: "uppercase", marginTop: "3px" }}>
             Invoice Generator
           </p>
         </div>
 
-        {/* Section */}
-        <SectionLabel>Invoice Details</SectionLabel>
+        {/* Responsive form grid */}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "0 32px" }}>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-          <FieldWrap label="Invoice No.">
-            <input
-              data-testid="input-invoice-number"
-              type="text"
-              value={invNum}
-              onChange={(e) => setInvNum(e.target.value)}
-              style={inputStyle}
-            />
-          </FieldWrap>
-          <FieldWrap label="Date">
-            <input
-              data-testid="input-inv-date"
-              type="date"
-              value={invDate}
-              onChange={(e) => setInvDate(e.target.value)}
-              style={inputStyle}
-            />
-          </FieldWrap>
-        </div>
-        <FieldWrap label="Due Date">
-          <input
-            data-testid="input-due-date"
-            type="date"
-            value={dueDate}
-            onChange={(e) => setDueDate(e.target.value)}
-            style={inputStyle}
-          />
-        </FieldWrap>
+          {/* Column 1: Invoice + Customer */}
+          <div>
+            <SectionLabel>Invoice Details</SectionLabel>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              <FieldWrap label="Invoice No.">
+                <input
+                  data-testid="input-invoice-number"
+                  type="text"
+                  value={invNum}
+                  onChange={(e) => setInvNum(e.target.value)}
+                  style={inputStyle}
+                />
+              </FieldWrap>
+              <FieldWrap label="Date">
+                <input
+                  data-testid="input-inv-date"
+                  type="date"
+                  value={invDate}
+                  onChange={(e) => setInvDate(e.target.value)}
+                  style={inputStyle}
+                />
+              </FieldWrap>
+            </div>
+            <FieldWrap label="Due Date">
+              <input
+                data-testid="input-due-date"
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                style={inputStyle}
+              />
+            </FieldWrap>
 
-        <SectionLabel>Customer Details</SectionLabel>
+            <SectionLabel>Customer Details</SectionLabel>
+            <FieldWrap label="Customer Name">
+              <input
+                data-testid="input-customer-name"
+                type="text"
+                placeholder="e.g. Amina Bello"
+                value={custName}
+                onChange={(e) => setCustName(e.target.value)}
+                style={inputStyle}
+              />
+            </FieldWrap>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              <FieldWrap label="Phone">
+                <input
+                  data-testid="input-customer-phone"
+                  type="text"
+                  placeholder="08012345678"
+                  value={custPhone}
+                  onChange={(e) => setCustPhone(e.target.value)}
+                  style={inputStyle}
+                />
+              </FieldWrap>
+              <FieldWrap label="Location">
+                <input
+                  data-testid="input-customer-location"
+                  type="text"
+                  placeholder="e.g. Kano"
+                  value={custLocation}
+                  onChange={(e) => setCustLocation(e.target.value)}
+                  style={inputStyle}
+                />
+              </FieldWrap>
+            </div>
+          </div>
 
-        <FieldWrap label="Customer Name">
-          <input
-            data-testid="input-customer-name"
-            type="text"
-            placeholder="e.g. Amina Bello"
-            value={custName}
-            onChange={(e) => setCustName(e.target.value)}
-            style={inputStyle}
-          />
-        </FieldWrap>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-          <FieldWrap label="Phone">
-            <input
-              data-testid="input-customer-phone"
-              type="text"
-              placeholder="08012345678"
-              value={custPhone}
-              onChange={(e) => setCustPhone(e.target.value)}
-              style={inputStyle}
-            />
-          </FieldWrap>
-          <FieldWrap label="Location">
-            <input
-              data-testid="input-customer-location"
-              type="text"
-              placeholder="e.g. Kano"
-              value={custLocation}
-              onChange={(e) => setCustLocation(e.target.value)}
-              style={inputStyle}
-            />
-          </FieldWrap>
-        </div>
+          {/* Column 2: Items */}
+          <div>
+            <SectionLabel>Order Items</SectionLabel>
 
-        <SectionLabel>Order Items</SectionLabel>
+            <div style={{ display: "grid", gridTemplateColumns: "2fr 90px 36px", gap: "6px", marginBottom: "6px" }}>
+              <span style={colHdrStyle}>Product</span>
+              <span style={{ ...colHdrStyle, textAlign: "center" }}>Cartons</span>
+              <span />
+            </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 32px", gap: "6px", marginBottom: "6px" }}>
-          <span style={colHdrStyle}>Product</span>
-          <span style={colHdrStyle}>Cartons</span>
-          <span />
-        </div>
+            {items.map((item, i) => (
+              <div
+                key={i}
+                data-testid={`row-item-${i}`}
+                style={{ display: "grid", gridTemplateColumns: "2fr 90px 36px", gap: "6px", marginBottom: "8px", alignItems: "center" }}
+              >
+                <select
+                  data-testid={`select-product-${i}`}
+                  value={item.productIdx}
+                  onChange={(e) => updateProduct(i, +e.target.value)}
+                  style={{ ...inputStyle, padding: "8px 10px", fontSize: "0.8rem" }}
+                >
+                  {PRODUCTS.map((p, pi) => (
+                    <option key={pi} value={pi} style={{ background: "#2A2A2A" }}>
+                      {p.name} — ₦{p.price.toLocaleString()}/ctn
+                    </option>
+                  ))}
+                </select>
 
-        {items.map((item, i) => (
-          <div key={i} data-testid={`row-item-${i}`} style={{ display: "grid", gridTemplateColumns: "2fr 1fr 32px", gap: "6px", marginBottom: "8px", alignItems: "center" }}>
-            <select
-              data-testid={`select-product-${i}`}
-              value={item.productIdx}
-              onChange={(e) => updateItem(i, "productIdx", +e.target.value)}
-              style={{ ...inputStyle, padding: "8px 10px", fontSize: "0.8rem" }}
-            >
-              {PRODUCTS.map((p, pi) => (
-                <option key={pi} value={pi} style={{ background: "#2A2A2A" }}>
-                  {p.name} — ₦{p.price.toLocaleString()}/ctn
-                </option>
-              ))}
-            </select>
-            <input
-              data-testid={`input-qty-${i}`}
-              type="number"
-              min={1}
-              value={item.qty}
-              onChange={(e) => updateItem(i, "qty", Math.max(1, +e.target.value))}
-              style={{ ...inputStyle, padding: "8px 10px", fontSize: "0.8rem" }}
-            />
+                <input
+                  data-testid={`input-qty-${i}`}
+                  type="text"
+                  inputMode="numeric"
+                  value={item.qtyStr}
+                  onChange={(e) => updateQtyStr(i, e.target.value)}
+                  onBlur={() => handleQtyBlur(i)}
+                  style={{ ...inputStyle, padding: "8px 10px", fontSize: "0.88rem", textAlign: "center" }}
+                />
+
+                <button
+                  data-testid={`button-remove-item-${i}`}
+                  onClick={() => removeItem(i)}
+                  disabled={items.length === 1}
+                  style={{
+                    width: "36px",
+                    height: "36px",
+                    background: "none",
+                    border: "1px solid rgba(255,255,255,0.1)",
+                    borderRadius: "4px",
+                    color: items.length === 1 ? "#333" : "#888",
+                    cursor: items.length === 1 ? "not-allowed" : "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            ))}
+
             <button
-              data-testid={`button-remove-item-${i}`}
-              onClick={() => removeItem(i)}
-              disabled={items.length === 1}
+              data-testid="button-add-item"
+              onClick={addItem}
               style={{
-                width: "32px",
-                height: "32px",
+                width: "100%",
                 background: "none",
-                border: "1px solid rgba(255,255,255,0.1)",
+                border: "1px dashed #C9A84C",
+                color: "#C9A84C",
                 borderRadius: "4px",
-                color: items.length === 1 ? "#444" : "#888",
-                cursor: items.length === 1 ? "not-allowed" : "pointer",
+                padding: "8px",
+                fontFamily: "'Jost', sans-serif",
+                fontSize: "0.8rem",
+                cursor: "pointer",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
+                gap: "6px",
+                marginTop: "4px",
               }}
             >
-              <Trash2 size={12} />
+              <Plus size={14} /> Add Product
             </button>
           </div>
-        ))}
 
-        <button
-          data-testid="button-add-item"
-          onClick={addItem}
-          style={{
-            width: "100%",
-            background: "none",
-            border: "1px dashed #C9A84C",
-            color: "#C9A84C",
-            borderRadius: "4px",
-            padding: "8px",
-            fontFamily: "'Jost', sans-serif",
-            fontSize: "0.8rem",
-            cursor: "pointer",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: "6px",
-            marginTop: "4px",
-          }}
-        >
-          <Plus size={14} /> Add Product
-        </button>
+          {/* Column 3: Summary + Notes + Button */}
+          <div>
+            <SectionLabel>Summary</SectionLabel>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              <FieldWrap label="Discount (₦)">
+                <input
+                  data-testid="input-discount"
+                  type="text"
+                  inputMode="numeric"
+                  value={discount}
+                  placeholder="0"
+                  onChange={(e) => setDiscount(e.target.value.replace(/[^0-9.]/g, ""))}
+                  style={inputStyle}
+                />
+              </FieldWrap>
+              <FieldWrap label="Deposit Paid (₦)">
+                <input
+                  data-testid="input-deposit"
+                  type="text"
+                  inputMode="numeric"
+                  value={deposit}
+                  placeholder="0"
+                  onChange={(e) => setDeposit(e.target.value.replace(/[^0-9.]/g, ""))}
+                  style={inputStyle}
+                />
+              </FieldWrap>
+            </div>
+            <FieldWrap label="Notes">
+              <textarea
+                data-testid="textarea-notes"
+                placeholder="e.g. Thank you for your order! Delivery within 24 hours."
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                rows={3}
+                style={{ ...inputStyle, resize: "vertical" }}
+              />
+            </FieldWrap>
 
-        <SectionLabel>Summary</SectionLabel>
+            <button
+              data-testid="button-download-pdf"
+              onClick={handlePrint}
+              style={{
+                width: "100%",
+                background: "#C9A84C",
+                color: "#0D0D0D",
+                border: "none",
+                borderRadius: "5px",
+                padding: "12px",
+                fontFamily: "'Jost', sans-serif",
+                fontSize: "0.84rem",
+                fontWeight: 500,
+                letterSpacing: "2px",
+                textTransform: "uppercase",
+                cursor: "pointer",
+                marginTop: "8px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "8px",
+              }}
+            >
+              <Download size={15} /> Download PDF Invoice
+            </button>
+          </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-          <FieldWrap label="Discount (₦)">
-            <input
-              data-testid="input-discount"
-              type="number"
-              min={0}
-              value={discount || ""}
-              placeholder="0"
-              onChange={(e) => setDiscount(+e.target.value || 0)}
-              style={inputStyle}
-            />
-          </FieldWrap>
-          <FieldWrap label="Deposit Paid (₦)">
-            <input
-              data-testid="input-deposit"
-              type="number"
-              min={0}
-              value={deposit || ""}
-              placeholder="0"
-              onChange={(e) => setDeposit(+e.target.value || 0)}
-              style={inputStyle}
-            />
-          </FieldWrap>
         </div>
-
-        <FieldWrap label="Notes">
-          <textarea
-            data-testid="textarea-notes"
-            placeholder="e.g. Thank you for your order! Delivery within 24 hours."
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            rows={3}
-            style={{ ...inputStyle, resize: "vertical" }}
-          />
-        </FieldWrap>
-
-        <button
-          data-testid="button-download-pdf"
-          onClick={handlePrint}
-          style={{
-            width: "100%",
-            background: "#C9A84C",
-            color: "#0D0D0D",
-            border: "none",
-            borderRadius: "5px",
-            padding: "13px",
-            fontFamily: "'Jost', sans-serif",
-            fontSize: "0.85rem",
-            fontWeight: 500,
-            letterSpacing: "2px",
-            textTransform: "uppercase",
-            cursor: "pointer",
-            marginTop: "20px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: "8px",
-          }}
-        >
-          <Download size={15} /> Download PDF Invoice
-        </button>
       </div>
 
-      {/* PREVIEW PANEL */}
+      {/* ===== PREVIEW PANEL ===== */}
       <div
         style={{
-          flex: 1,
           background: "#1C1C1C",
-          padding: "32px",
-          overflowY: "auto",
-          minHeight: "100vh",
+          padding: "32px 24px",
         }}
       >
         <div className="no-print" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
             <FileText size={14} style={{ color: "#888" }} />
-            <span style={{ fontSize: "0.65rem", letterSpacing: "3px", textTransform: "uppercase", color: "#888" }}>
+            <span style={{ fontSize: "0.63rem", letterSpacing: "3px", textTransform: "uppercase", color: "#888" }}>
               Live Preview
             </span>
           </div>
@@ -371,13 +396,13 @@ export default function InvoicePage() {
             color: "#1A1A1A",
             padding: "48px",
             borderRadius: "2px",
-            maxWidth: "620px",
+            maxWidth: "700px",
             margin: "0 auto",
             boxShadow: "0 8px 40px rgba(0,0,0,0.5)",
             fontFamily: "'Jost', sans-serif",
           }}
         >
-          {/* Invoice top header */}
+          {/* Invoice header */}
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "32px", paddingBottom: "20px", borderBottom: "3px solid #0D0D0D" }}>
             <div>
               <h2 style={{ fontFamily: "'Cormorant Garamond', serif", fontSize: "1.75rem", fontWeight: 700, color: "#C9A84C", letterSpacing: "1px", margin: 0 }}>
@@ -456,11 +481,14 @@ export default function InvoicePage() {
             <tbody>
               {items.map((item, i) => {
                 const p = PRODUCTS[item.productIdx];
-                const amount = p.price * item.qty;
+                const qty = getQty(item);
+                const amount = p.price * qty;
                 return (
                   <tr key={i} data-testid={`row-invoice-item-${i}`}>
                     <td style={{ padding: "11px 0", borderBottom: "1px solid #F0EBE3", fontSize: "0.84rem", color: "#1A1A1A", fontWeight: 500 }}>{p.name}</td>
-                    <td style={{ padding: "11px 0", borderBottom: "1px solid #F0EBE3", fontSize: "0.84rem", color: "#444", textAlign: "right" }}>{item.qty} carton{item.qty > 1 ? "s" : ""}</td>
+                    <td style={{ padding: "11px 0", borderBottom: "1px solid #F0EBE3", fontSize: "0.84rem", color: "#444", textAlign: "right" }}>
+                      {qty} carton{qty !== 1 ? "s" : ""}
+                    </td>
                     <td style={{ padding: "11px 0", borderBottom: "1px solid #F0EBE3", fontSize: "0.84rem", color: "#444", textAlign: "right" }}>{fmt(p.price)}</td>
                     <td style={{ padding: "11px 0", borderBottom: "1px solid #F0EBE3", fontSize: "0.84rem", color: "#444", textAlign: "right" }}>{fmt(amount)}</td>
                   </tr>
@@ -470,21 +498,21 @@ export default function InvoicePage() {
           </table>
 
           {/* Totals */}
-          <div style={{ marginLeft: "auto", width: "220px" }}>
+          <div style={{ marginLeft: "auto", width: "230px" }}>
             <div style={totRowStyle}>
               <span>Subtotal</span>
               <span data-testid="text-subtotal">{fmt(subtotal)}</span>
             </div>
-            {discount > 0 && (
+            {discountNum > 0 && (
               <div style={totRowStyle}>
                 <span>Discount</span>
-                <span data-testid="text-discount">− {fmt(discount)}</span>
+                <span data-testid="text-discount">− {fmt(discountNum)}</span>
               </div>
             )}
-            {deposit > 0 && (
+            {depositNum > 0 && (
               <div style={totRowStyle}>
                 <span>Deposit Paid</span>
-                <span data-testid="text-deposit">− {fmt(deposit)}</span>
+                <span data-testid="text-deposit">− {fmt(depositNum)}</span>
               </div>
             )}
             <div style={{ ...totRowStyle, borderTop: "2px solid #0D0D0D", marginTop: "8px", paddingTop: "10px", fontFamily: "'Cormorant Garamond', serif", fontSize: "1.12rem", fontWeight: 700, color: "#0D0D0D" }}>
@@ -524,17 +552,7 @@ export default function InvoicePage() {
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
-    <div
-      style={{
-        fontSize: "0.62rem",
-        letterSpacing: "3px",
-        textTransform: "uppercase",
-        color: "#C9A84C",
-        margin: "22px 0 10px",
-        paddingBottom: "6px",
-        borderBottom: "1px solid rgba(201,168,76,0.2)",
-      }}
-    >
+    <div style={{ fontSize: "0.62rem", letterSpacing: "3px", textTransform: "uppercase", color: "#C9A84C", margin: "18px 0 10px", paddingBottom: "6px", borderBottom: "1px solid rgba(201,168,76,0.2)" }}>
       {children}
     </div>
   );
